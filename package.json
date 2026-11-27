@@ -1,0 +1,12 @@
+{
+  "name": "linguaflow-translator",
+  "version": "1.0.0",
+  "description": "AI Language Translation Tool with Google Translate & Microsoft Translator support, Text-to-Speech, and modern UI/UX.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
