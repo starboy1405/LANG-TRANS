@@ -197,6 +197,15 @@ function applyTheme(theme) {
   els.themeIconMoon.classList.toggle('hidden', isDark);
 }
 
+async function safeJson(res) {
+  const raw = await res.text();
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(`Unexpected response from server (${res.status})`);
+  }
+}
+
 // Direct browser translation fallback (allows running on Live Server without Node backend)
 async function translateDirectInBrowser({ text, source, target, provider, apiKey, region, signal }) {
   if (source !== 'auto' && source === target) {
@@ -214,7 +223,7 @@ async function translateDirectInBrowser({ text, source, target, provider, apiKey
       signal,
       body: JSON.stringify(payload)
     });
-    const data = await res.json();
+    const data = await safeJson(res);
     if (!res.ok || data.error) throw new Error(data.error?.message || `Google Cloud API error (${res.status})`);
     const t = data.data?.translations?.[0];
     return {
@@ -237,7 +246,7 @@ async function translateDirectInBrowser({ text, source, target, provider, apiKey
       signal,
       body: JSON.stringify([{ Text: text }])
     });
-    const data = await res.json();
+    const data = await safeJson(res);
     if (!res.ok || data.error) throw new Error(data.error?.message || `Microsoft Translator error (${res.status})`);
     const item = data[0];
     return {
@@ -253,7 +262,7 @@ async function translateDirectInBrowser({ text, source, target, provider, apiKey
     const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(target)}&dt=t&dt=bd&q=${encodeURIComponent(text)}`;
     const res = await fetch(url, { signal });
     if (!res.ok) throw new Error(`Google Translate returned status ${res.status}`);
-    const data = await res.json();
+    const data = await safeJson(res);
     const translatedText = (data[0] || []).map(seg => (Array.isArray(seg) ? seg[0] : '')).join('');
     const detectedSource = typeof data[2] === 'string' ? data[2] : sl;
     const alternatives = Array.isArray(data[1])
@@ -267,7 +276,7 @@ async function translateDirectInBrowser({ text, source, target, provider, apiKey
     const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(sl)}|${encodeURIComponent(target)}`;
     const res = await fetch(url, { signal });
     if (!res.ok) throw new Error(`MyMemory returned status ${res.status}`);
-    const data = await res.json();
+    const data = await safeJson(res);
     if (data.responseStatus !== 200 || !data.responseData?.translatedText) {
       throw new Error(data.responseDetails || 'MyMemory translation failed');
     }
