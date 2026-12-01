@@ -91,7 +91,7 @@ async function translateWithGoogleFree(text, source, target) {
 
 async function translateWithMyMemory(text, source, target) {
   const sl = !source || source === 'auto' ? 'en' : source;
-  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(sl)}|${encodeURIComponent(target)}`;
+  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(`${sl}|${target}`)}`;
   const response = await fetch(url);
 
   if (!response.ok) {

@@ -273,7 +273,8 @@ async function translateDirectInBrowser({ text, source, target, provider, apiKey
 
   async function tryMyMemory() {
     const sl = !source || source === 'auto' ? 'en' : source;
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(sl)}|${encodeURIComponent(target)}`;
+    const langpair = encodeURIComponent(`${sl}|${target}`);
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${langpair}`;
     const res = await fetch(url, { signal });
     if (!res.ok) throw new Error(`MyMemory returned status ${res.status}`);
     const data = await safeJson(res);
