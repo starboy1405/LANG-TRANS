@@ -15,10 +15,17 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type'
+};
+
 function sendJson(res, statusCode, data) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    ...CORS_HEADERS
   });
   res.end(JSON.stringify(data));
 }
@@ -240,6 +247,10 @@ function serveStaticFile(req, res) {
 }
 
 const server = http.createServer((req, res) => {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, CORS_HEADERS);
+    return res.end();
+  }
   if (req.method === 'GET' && req.url === '/api/health') {
     return sendJson(res, 200, { ok: true });
   }

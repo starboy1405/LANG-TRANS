@@ -197,6 +197,92 @@ function applyTheme(theme) {
   els.themeIconMoon.classList.toggle('hidden', isDark);
 }
 
+// Direct browser translation fallback (allows running on Live Server without Node backend)
+async function translateDirectInBrowser({ text, source, target, provider, apiKey, region, signal }) {
+  if (source !== 'auto' && source === target) {
+    return { translatedText: text, detectedSource: source, provider: 'Direct', alternatives: [] };
+  }
+
+  if (provider === 'google-official') {
+    if (!apiKey) throw new Error('Google Cloud Translation API key is required');
+    const url = `https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(apiKey)}`;
+    const payload = { q: text, target, format: 'text' };
+    if (source && source !== 'auto') payload.source = source;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error?.message || `Google Cloud API error (${res.status})`);
+    const t = data.data?.translations?.[0];
+    return {
+      translatedText: t?.translatedText || '',
+      detectedSource: t?.detectedSourceLanguage || source,
+      provider: 'Google Cloud Translation API',
+      alternatives: []
+    };
+  }
+
+  if (provider === 'microsoft') {
+    if (!apiKey) throw new Error('Microsoft Translator API key is required');
+    let url = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=${encodeURIComponent(target)}`;
+    if (source && source !== 'auto') url += `&from=${encodeURIComponent(source)}`;
+    const headers = { 'Ocp-Apim-Subscription-Key': apiKey, 'Content-Type': 'application/json' };
+    if (region) headers['Ocp-Apim-Subscription-Region'] = region;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal,
+      body: JSON.stringify([{ Text: text }])
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error?.message || `Microsoft Translator error (${res.status})`);
+    const item = data[0];
+    return {
+      translatedText: item?.translations?.[0]?.text || '',
+      detectedSource: item?.detectedLanguage?.language || source,
+      provider: 'Microsoft Translator',
+      alternatives: []
+    };
+  }
+
+  async function tryGoogleFree() {
+    const sl = source || 'auto';
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(target)}&dt=t&dt=bd&q=${encodeURIComponent(text)}`;
+    const res = await fetch(url, { signal });
+    if (!res.ok) throw new Error(`Google Translate returned status ${res.status}`);
+    const data = await res.json();
+    const translatedText = (data[0] || []).map(seg => (Array.isArray(seg) ? seg[0] : '')).join('');
+    const detectedSource = typeof data[2] === 'string' ? data[2] : sl;
+    const alternatives = Array.isArray(data[1])
+      ? data[1].filter(e => Array.isArray(e) && Array.isArray(e[1])).map(e => ({ pos: e[0] || '', terms: e[1].slice(0, 5) }))
+      : [];
+    return { translatedText, detectedSource, provider: 'Google Translate', alternatives };
+  }
+
+  async function tryMyMemory() {
+    const sl = !source || source === 'auto' ? 'en' : source;
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(sl)}|${encodeURIComponent(target)}`;
+    const res = await fetch(url, { signal });
+    if (!res.ok) throw new Error(`MyMemory returned status ${res.status}`);
+    const data = await res.json();
+    if (data.responseStatus !== 200 || !data.responseData?.translatedText) {
+      throw new Error(data.responseDetails || 'MyMemory translation failed');
+    }
+    return { translatedText: data.responseData.translatedText, detectedSource: sl, provider: 'MyMemory', alternatives: [] };
+  }
+
+  if (provider === 'mymemory') return tryMyMemory();
+  try {
+    return await tryGoogleFree();
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    return await tryMyMemory();
+  }
+}
+
 // Translation Core
 async function performTranslation({ saveToHistory = true } = {}) {
   const text = els.sourceText.value;
@@ -212,24 +298,37 @@ async function performTranslation({ saveToHistory = true } = {}) {
 
   setLoading(true);
 
-  try {
-    const response = await fetch('/api/translate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: state.abortController.signal,
-      body: JSON.stringify({
-        text,
-        source: els.sourceLang.value,
-        target: els.targetLang.value,
-        provider: state.settings.provider,
-        apiKey: state.settings.apiKey,
-        region: state.settings.region
-      })
-    });
+  const payload = {
+    text,
+    source: els.sourceLang.value,
+    target: els.targetLang.value,
+    provider: state.settings.provider,
+    apiKey: state.settings.apiKey,
+    region: state.settings.region
+  };
 
-    const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.error || 'Translation failed');
+  try {
+    let data = null;
+
+    // Use backend API when served by server.js; otherwise translate directly in the browser (Live Server)
+    if (window.location.port === '3000') {
+      const response = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: state.abortController.signal,
+        body: JSON.stringify(payload)
+      });
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || 'Translation failed');
+        }
+      }
+    }
+
+    if (!data) {
+      data = await translateDirectInBrowser({ ...payload, signal: state.abortController.signal });
     }
 
     state.lastTranslation = data.translatedText || '';
