@@ -24,4 +24,4 @@ A modern, responsive Language Translation Tool built with Node.js and vanilla HT
 npm start
 ```
 
-Then open [http://localhost:3000](http://localhost:3000) in your browser.
+Then open [http://localhost:3002](http://localhost:3002) in your browser.

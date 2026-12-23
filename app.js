@@ -116,7 +116,8 @@ const state = {
   abortController: null,
   recognition: null,
   isListening: false,
-  speakingTarget: null
+  speakingTarget: null,
+  useBackend: window.location.protocol.startsWith('http')
 };
 
 function loadJson(key, fallback) {
@@ -263,7 +264,10 @@ async function translateDirectInBrowser({ text, source, target, provider, apiKey
     const res = await fetch(url, { signal });
     if (!res.ok) throw new Error(`Google Translate returned status ${res.status}`);
     const data = await safeJson(res);
-    const translatedText = (data[0] || []).map(seg => (Array.isArray(seg) ? seg[0] : '')).join('');
+    if (!Array.isArray(data) || !Array.isArray(data[0])) {
+      throw new Error('Unexpected response format from Google Translate');
+    }
+    const translatedText = data[0].map(seg => (Array.isArray(seg) ? seg[0] : '')).join('');
     const detectedSource = typeof data[2] === 'string' ? data[2] : sl;
     const alternatives = Array.isArray(data[1])
       ? data[1].filter(e => Array.isArray(e) && Array.isArray(e[1])).map(e => ({ pos: e[0] || '', terms: e[1].slice(0, 5) }))
@@ -320,20 +324,31 @@ async function performTranslation({ saveToHistory = true } = {}) {
   try {
     let data = null;
 
-    // Use backend API when served by server.js; otherwise translate directly in the browser (Live Server)
-    if (window.location.port === '3000') {
-      const response = await fetch('/api/translate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: state.abortController.signal,
-        body: JSON.stringify(payload)
-      });
-      const contentType = response.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || 'Translation failed');
+    // Use backend API when served by server.js; fall back to direct browser translation otherwise
+    if (state.useBackend) {
+      try {
+        const response = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: state.abortController.signal,
+          body: JSON.stringify(payload)
+        });
+        const contentType = response.headers.get('content-type') || '';
+        if (response.status === 404 || response.status === 405 || !contentType.includes('application/json')) {
+          state.useBackend = false;
+        } else {
+          const parsed = await response.json();
+          if (!response.ok) {
+            throw new Error(parsed.error || 'Translation failed');
+          }
+          data = parsed;
         }
+      } catch (backendErr) {
+        if (backendErr.name === 'AbortError') throw backendErr;
+        if (backendErr.message && backendErr.message !== 'Failed to fetch') {
+          throw backendErr;
+        }
+        state.useBackend = false;
       }
     }
 
